@@ -2,7 +2,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -14,6 +15,24 @@ def generate_launch_description():
     pkg_turtlebot3_slam_house = get_package_share_directory('turtlebot3_slam_house')
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='true')
+    use_rviz = LaunchConfiguration('use_rviz', default='true')
+    use_teleop = LaunchConfiguration('use_teleop', default='true')
+
+    declare_use_sim_time = DeclareLaunchArgument(
+        'use_sim_time',
+        default_value='true',
+        description='Use simulation (Gazebo) clock if true'
+    )
+    declare_use_rviz = DeclareLaunchArgument(
+        'use_rviz',
+        default_value='true',
+        description='Launch RViz2 if true'
+    )
+    declare_use_teleop = DeclareLaunchArgument(
+        'use_teleop',
+        default_value='true',
+        description='Launch Tkinter teleop GUI if true'
+    )
 
     # Ensure TURTLEBOT3_MODEL environment variable is exported as burger
     set_tb3_model = SetEnvironmentVariable('TURTLEBOT3_MODEL', 'burger')
@@ -46,6 +65,7 @@ def generate_launch_description():
         name='rviz2',
         arguments=['-d', rviz_config_dir],
         parameters=[{'use_sim_time': use_sim_time}],
+        condition=IfCondition(use_rviz),
         output='screen'
     )
 
@@ -54,10 +74,14 @@ def generate_launch_description():
         package='turtlebot3_slam_house',
         executable='teleop_gui',
         name='teleop_gui',
+        condition=IfCondition(use_teleop),
         output='screen'
     )
 
     ld = LaunchDescription()
+    ld.add_action(declare_use_sim_time)
+    ld.add_action(declare_use_rviz)
+    ld.add_action(declare_use_teleop)
     ld.add_action(set_tb3_model)
     ld.add_action(turtlebot3_house_cmd)
     ld.add_action(slam_toolbox_cmd)

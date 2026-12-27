@@ -36,6 +36,7 @@ DOCKER_ARGS=(
   --device /dev/dri
   -e "DISPLAY=${DISPLAY:-:0}"
   -e "QT_X11_NO_MITSHM=1"
+  -e "ROS_DOMAIN_ID=30"
   -v /tmp/.X11-unix:/tmp/.X11-unix:rw
   -v "${REPO_DIR}:/ws/src/turtlebot3_slam_house"
 )
