@@ -87,6 +87,7 @@ class TeleopApp:
         self.root = root
         self.ros_node = ros_node
         self.pressed_keys = []
+        self.suppressed_keys = set()
         self.release_timers = {}
         self.active_button = None
         self.space_held = False
@@ -212,7 +213,7 @@ class TeleopApp:
 
     def _on_key_press(self, key):
         self._cancel_key_release(key)
-        if key in self.pressed_keys:
+        if key in self.suppressed_keys or key in self.pressed_keys:
             return
         self.pressed_keys.append(key)
         self._apply_motion(immediate=True)
@@ -226,6 +227,7 @@ class TeleopApp:
 
     def _finalize_key_release(self, key):
         self.release_timers.pop(key, None)
+        self.suppressed_keys.discard(key)
         if key in self.pressed_keys:
             self.pressed_keys.remove(key)
             self._apply_motion(immediate=True)
@@ -255,6 +257,7 @@ class TeleopApp:
         if event.widget is self.root:
             self._cancel_all_key_releases()
             self.pressed_keys.clear()
+            self.suppressed_keys.clear()
             self.active_button = None
             self.space_held = False
             self.ros_node.stop_robot(force=False)
@@ -262,6 +265,7 @@ class TeleopApp:
     def _bind_button(self, button, move_type, direction):
         def on_press(_event):
             self._cancel_all_key_releases()
+            self.suppressed_keys.update(self.pressed_keys)
             self.pressed_keys.clear()
             self.active_button = (move_type, direction)
             self._apply_motion(immediate=True)
@@ -286,6 +290,7 @@ class TeleopApp:
 
     def on_stop_click(self):
         self._cancel_all_key_releases()
+        self.suppressed_keys.update(self.pressed_keys)
         self.pressed_keys.clear()
         self.active_button = None
         self.ros_node.stop_robot(force=True)
@@ -293,6 +298,7 @@ class TeleopApp:
     def on_close(self):
         self._cancel_all_key_releases()
         self.pressed_keys.clear()
+        self.suppressed_keys.clear()
         self.active_button = None
         self.ros_node.stop_robot(force=False)
         self.root.destroy()
