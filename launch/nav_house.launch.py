@@ -67,8 +67,8 @@ def generate_launch_description():
         }.items()
     )
 
-    # 3. RViz2 with Nav2 default configuration
-    rviz_config_file = os.path.join(pkg_nav2_bringup, 'rviz', 'nav2_default_view.rviz')
+    # 3. RViz2 with Nav2 configuration
+    rviz_config_file = os.path.join(pkg_turtlebot3_slam_house, 'rviz', 'nav2_house.rviz')
     rviz2_cmd = Node(
         package='rviz2',
         executable='rviz2',
