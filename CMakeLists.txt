@@ -13,7 +13,7 @@ install(PROGRAMS
   RENAME teleop_gui
 )
 
-install(DIRECTORY launch rviz config
+install(DIRECTORY launch rviz config map
   DESTINATION share/${PROJECT_NAME}
 )
 

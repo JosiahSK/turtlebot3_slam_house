@@ -8,7 +8,9 @@ A ROS 2 package for **TurtleBot3 Burger** SLAM and autonomous navigation in the 
 
 > [!NOTE]
 > **Verification Status (Docker-Tested)**:
-> This package—including builds, `slam_house.launch.py`, map saving, `nav_house.launch.py`, `slam_nav.launch.py`, RViz2 visualization/QoS, and teleop behavior—has been tested in the **ROS 2 Humble Docker container** (`osrf/ros:humble-desktop` via `docker/run.sh`) on an Ubuntu 24.04 host. It has **not** been tested on a native Ubuntu 22.04 install.
+> This package—including builds, `slam_house.launch.py`, `nav_house.launch.py`, `slam_nav.launch.py`, RViz2 visualization/QoS, and teleop behavior—has been tested in the **ROS 2 Humble Docker container** (`osrf/ros:humble-desktop` via `docker/run.sh`) on an Ubuntu 24.04 host. It has **not** been tested on a native Ubuntu 22.04 install.
+> - `nav_house.launch.py` (with the default reference map `map/house.yaml`) passed strict multi-room navigation checks across all 7 rooms (`SUCCEEDED`, `|map - odom| < 0.2 m`, `|odom - goal| <= 0.35 m`).
+> - `slam_nav.launch.py` activates all 9 Nav2 lifecycle nodes and navigates sequentially across rooms when each goal lies inside `slam_toolbox`'s already-expanded `/map`, but fails if a goal is sent outside the current `/map` bounding box (`worldToMap failed`) and can exceed the strict `0.35 m` `odom`-to-goal limit on long multi-room runs when SLAM drift adds to `xy_goal_tolerance: 0.25`.
 
 <table>
   <tr>
@@ -27,8 +29,8 @@ A ROS 2 package for **TurtleBot3 Burger** SLAM and autonomous navigation in the 
 
 - **Classic Gazebo House World**: Spawns TurtleBot3 Burger at `(-2.0, -0.5, 0.0)` inside the TurtleBot3 House world via `turtlebot3_gazebo`.
 - **2D Online SLAM (`slam_house.launch.py`)**: Runs `slam_toolbox` (online async mode) using `config/mapper_params_online_async.yaml` with `rviz/slam_house.rviz`.
-- **Nav2 on a Saved Map (`nav_house.launch.py`)**: Runs `nav2_bringup`'s `bringup_launch.py` (`slam:=False`, `use_composition:=False`) with `map_server`, `amcl` (differential motion model, `base_frame_id: base_footprint`, initial pose `(-2.0, -0.5, 0.0)`), and `config/nav2_params.yaml` (`robot_radius: 0.11`, `inflation_radius: 0.3`, max velocities `0.22 m/s` linear / `1.0 rad/s` angular). Does not start `slam_toolbox`.
-- **Simultaneous SLAM + Nav2 (`slam_nav.launch.py`)**: Runs `slam_toolbox` alongside Nav2 (`navigation_launch.py`) without `amcl` or `map_server` so the robot can navigate inside areas as they are mapped.
+- **Nav2 on the Reference or Saved Map (`nav_house.launch.py`)**: Runs `nav2_bringup`'s `bringup_launch.py` (`slam:=False`, `use_composition:=False`) with `map_server`, `amcl` (differential motion model, `base_frame_id: base_footprint`, initial pose `(-2.0, -0.5, 0.0)`), and `config/nav2_params.yaml` (`robot_radius: 0.11`, `inflation_radius: 0.3`, max velocities `0.22 m/s` linear / `1.0 rad/s` angular). Defaults to the geometric reference map `map/house.yaml` (generated from `turtlebot3_house/model.sdf` via `tools/make_map.py`) or accepts a custom map via `map:=`. Does not start `slam_toolbox`.
+- **Simultaneous SLAM + Nav2 (`slam_nav.launch.py`)**: Runs `slam_toolbox` alongside Nav2 (`navigation_launch.py`) without `amcl` or `map_server` so the robot can navigate inside areas as `slam_toolbox` expands `/map`. Goals must fall inside the already-mapped `/map` bounding box, and live SLAM drift adds to Nav2 stopping error over multi-room runs.
 - **RViz2 Configurations (`rviz/slam_house.rviz`, `rviz/nav2_house.rviz`)**: `nav2_house.rviz` displays `Map`, `LaserScan`, `TF`, `RobotModel`, `Global Costmap`, `Local Costmap`, `Global Path`, `Local Path`, `Footprint`, the `Navigation 2` panel, and the `Nav2 Goal` tool, with `Transient Local` QoS on `/map`, `/robot_description`, costmaps, and `/local_costmap/published_footprint` so late-joining RViz2 windows still render them.
 - **Idle-Silent Teleop GUI (`scripts/teleop_gui.py`)**: Publishes `/cmd_vel` at 10 Hz only while a button or arrow key is held, sends one zero `Twist` on release or emergency stop, and stays silent when idle so it never fights Nav2.
 
@@ -165,13 +167,23 @@ ros2 launch turtlebot3_slam_house slam_house.launch.py
 
 ---
 
-### 2. Navigation on a Saved Map (`nav_house.launch.py`)
+### 2. Navigation on the Reference or Saved Map (`nav_house.launch.py`)
 
-Once you have a saved map (for example `/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml`), launch Gazebo House + `map_server` + AMCL + Nav2 + `rviz/nav2_house.rviz` (`slam_toolbox` is not started):
+`nav_house.launch.py` defaults to the bundled geometric reference map `<package share>/map/house.yaml` (`map/house.pgm` + `map/house.yaml`, `324 x 236` pixels at `0.05 m/px`, origin `[-8.1, -5.9]`), generated directly from `turtlebot3_house/model.sdf` in the Gazebo world frame so it aligns cleanly with AMCL's spawn pose `(-2.0, -0.5, 0.0)` (`slam_toolbox` is not started):
+
+```bash
+ros2 launch turtlebot3_slam_house nav_house.launch.py
+```
+
+To navigate on your own saved SLAM map instead (make sure its coordinate origin matches `(-2.0, -0.5, 0.0)`, or adjust with **2D Pose Estimate** in RViz2):
 
 ```bash
 ros2 launch turtlebot3_slam_house nav_house.launch.py map:=/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml
 ```
+
+> [!NOTE]
+> **Regenerating the Reference Map (`tools/make_map.py`)**:
+> If needed, `python3 tools/make_map.py` regenerates `map/house.pgm` and `map/house.yaml` using `trimesh`, `pycollada` (`collada`), and `numpy` by slicing all box, cylinder, and scaled/unit-converted mesh collisions at `z = 0.19 m` (lidar height) and flood-filling indoor free space from `(1.0, 0.4)` while stopping at the front door `(0.6, -0.175)`–`(1.65, -0.175)` (leaving the outside unknown).
 
 AMCL initializes automatically at `(-2.0, -0.5, 0.0)` matching the TurtleBot3 Burger Gazebo spawn pose (`config/nav2_params.yaml`).
 
@@ -199,7 +211,7 @@ ros2 launch turtlebot3_slam_house slam_nav.launch.py use_teleop:=true
 
 > [!IMPORTANT]
 > **Goals Must Be Inside the Mapped Area**:
-> With `slam_nav.launch.py`, Nav2 plans using only the map cells already built by `slam_toolbox`. Sending goals into unmapped/unknown regions far from explored rooms can cause failed plans or collisions against unscanned walls and furniture. Keep **Nav2 Goal** targets inside the already-mapped free space, and expand the map with short incremental goals or `use_teleop:=true` first.
+> With `slam_nav.launch.py`, Nav2 plans only inside the `/map` bounding box already published by `slam_toolbox`. Goals placed outside the current `/map` bounds abort immediately (`worldToMap failed: ... The goal sent to the planner is off the global costmap`). Keep **Nav2 Goal** targets inside already-scanned free space, step toward doorways before commanding deeper rooms, and note that live SLAM drift adds to controller goal tolerance over multi-room runs.
 
 You can save the map built during `slam_nav.launch.py` at any time with the same `map_saver_cli` command shown above.
 
@@ -215,7 +227,7 @@ You can save the map built during `slam_nav.launch.py` at any time with the same
 | `slam_nav.launch.py` | `use_sim_time` | `true` | No | Use Gazebo `/clock` simulation time |
 | `slam_nav.launch.py` | `use_rviz` | `true` | No | Launch RViz2 with `rviz/nav2_house.rviz` |
 | `slam_nav.launch.py` | `use_teleop` | `false` | No | Launch Tkinter `teleop_gui` node |
-| `nav_house.launch.py` | `map` | — | **Yes** | Full path to saved map `.yaml` file |
+| `nav_house.launch.py` | `map` | `<share>/map/house.yaml` | No | Full path to map `.yaml` file |
 | `nav_house.launch.py` | `use_sim_time` | `true` | No | Use Gazebo `/clock` simulation time |
 | `nav_house.launch.py` | `use_rviz` | `true` | No | Launch RViz2 with `rviz/nav2_house.rviz` |
 | `nav_house.launch.py` | `use_teleop` | `false` | No | Launch Tkinter `teleop_gui` node |
@@ -227,7 +239,7 @@ ros2 launch turtlebot3_slam_house slam_house.launch.py use_rviz:=false use_teleo
 ```
 
 ```bash
-ros2 launch turtlebot3_slam_house nav_house.launch.py map:=/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml use_teleop:=true
+ros2 launch turtlebot3_slam_house nav_house.launch.py use_teleop:=true
 ```
 
 ---
@@ -268,8 +280,8 @@ The Tkinter Teleop GUI (`scripts/teleop_gui.py`, installed as executable `teleop
 
 ```text
 turtlebot3_slam_house/
-├── .gitignore                              # Ignores build/, install/, log/, __pycache__/, maps/, *.pgm
-├── CMakeLists.txt                          # Installs scripts/teleop_gui.py as teleop_gui plus launch/, rviz/, config/
+├── .gitignore                              # Ignores build/, install/, log/, __pycache__/, maps/, *.pgm (except !map/house.pgm)
+├── CMakeLists.txt                          # Installs scripts/teleop_gui.py as teleop_gui plus launch/, rviz/, config/, map/
 ├── LICENSE                                 # Apache License 2.0
 ├── README.md                               # Project documentation and ROS 2 Humble Study Guide
 ├── package.xml                             # ROS 2 package metadata and runtime dependencies
@@ -289,11 +301,16 @@ turtlebot3_slam_house/
 │   ├── slam_house.launch.py                # Gazebo House + slam_toolbox + rviz/slam_house.rviz + teleop_gui
 │   ├── slam_nav.launch.py                  # Gazebo House + slam_toolbox + Nav2 navigation_launch + rviz/nav2_house.rviz
 │   └── nav_house.launch.py                 # Gazebo House + Nav2 bringup (map_server + AMCL) + rviz/nav2_house.rviz
+├── map/
+│   ├── house.pgm                           # Geometric reference occupancy map (324 x 236 @ 0.05 m/px, origin [-8.1, -5.9])
+│   └── house.yaml                          # Map metadata for map/house.pgm (default map for nav_house.launch.py)
 ├── rviz/
 │   ├── slam_house.rviz                     # Mapping RViz2 layout (Map & RobotModel set to Transient Local)
 │   └── nav2_house.rviz                     # Navigation RViz2 layout (costmaps, paths, footprint, Nav2 panel & GoalTool)
-└── scripts/
-    └── teleop_gui.py                       # Idle-silent Tkinter teleop GUI node (/cmd_vel only when driving)
+├── scripts/
+│   └── teleop_gui.py                       # Idle-silent Tkinter teleop GUI node (/cmd_vel only when driving)
+└── tools/
+    └── make_map.py                         # Generates map/house.{pgm,yaml} from turtlebot3_house model.sdf collisions
 ```
 
 ---
@@ -519,11 +536,11 @@ In **Nav2 launches** (`nav_house.launch.py` and `slam_nav.launch.py`):
   mkdir -p ~/.gazebo/models && cp -r cafe_table first_2015_trash_can mailbox table_marble ~/.gazebo/models/
   ```
 
-#### Mystery 6: `TURTLEBOT3_MODEL` not set or `map` argument missing
-- **Cause**: `nav_house.launch.py` requires `map:=<path>`, and TurtleBot3 packages require `TURTLEBOT3_MODEL=burger`.
-- **Fix**: Always pass `map:=` when calling `nav_house.launch.py`, and ensure `TURTLEBOT3_MODEL=burger` is exported (all three launch files also set `TURTLEBOT3_MODEL=burger` automatically, and `docker/Dockerfile` sets it in the environment):
+#### Mystery 6: `TURTLEBOT3_MODEL` not set or custom `map` path not found
+- **Cause**: TurtleBot3 packages require `TURTLEBOT3_MODEL=burger`, or a custom `map:=<path>` passed to `nav_house.launch.py` does not point to an existing `.yaml` file.
+- **Fix**: `nav_house.launch.py` defaults to `<package share>/map/house.yaml` (so omitting `map:=` works out of the box), and all three launch files set `TURTLEBOT3_MODEL=burger` automatically alongside `docker/Dockerfile`:
   ```bash
-  ros2 launch turtlebot3_slam_house nav_house.launch.py map:=/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml
+  ros2 launch turtlebot3_slam_house nav_house.launch.py
   ```
 
 ---

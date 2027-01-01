@@ -13,6 +13,7 @@ __pycache__/
 .idea/
 *.swp
 
-# Map artifacts (repo is map-free; users generate maps locally)
+# Map artifacts (user-generated maps are ignored; reference map in map/ is tracked)
 maps/
 *.pgm
+!map/house.pgm

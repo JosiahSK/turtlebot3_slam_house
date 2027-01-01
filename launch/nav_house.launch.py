@@ -19,8 +19,12 @@ def generate_launch_description():
     use_rviz = LaunchConfiguration('use_rviz')
     use_teleop = LaunchConfiguration('use_teleop')
 
+    default_map_file = os.path.join(
+        pkg_turtlebot3_slam_house, 'map', 'house.yaml'
+    )
     declare_map_yaml = DeclareLaunchArgument(
         'map',
+        default_value=default_map_file,
         description='Full path to map yaml file to load'
     )
     declare_use_sim_time = DeclareLaunchArgument(
