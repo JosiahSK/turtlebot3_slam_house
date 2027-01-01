@@ -1,10 +1,14 @@
-# TurtleBot3 Burger SLAM House Simulation (ROS 2 Humble Branch)
+# TurtleBot3 Burger SLAM & Nav2 House Simulation (ROS 2 Humble Branch)
 
-A ROS 2 package documenting the TurtleBot3 Burger SLAM simulation setup in a Gazebo house environment. This package features live online 2D mapping via `slam_toolbox`, pre-configured visualization in RViz2, and an intuitive custom Tkinter-based Teleop GUI controller.
+A ROS 2 package for **TurtleBot3 Burger** SLAM and autonomous navigation in the Classic Gazebo House world. It provides live 2D SLAM (`slam_toolbox`), Nav2 autonomous navigation (`config/nav2_params.yaml`) both on a saved map and concurrently with SLAM, dedicated RViz2 views, a Docker-based Humble environment, and a custom Tkinter Teleop GUI controller.
 
 > [!NOTE]
 > **ROS 2 Distro Support**: This is the **`humble`** branch configured for **ROS 2 Humble** and **Classic Gazebo** (`gazebo_ros` / `gazebo_plugins`).
-> For ROS 2 Jazzy (Gazebo Sim / `ros_gz`), please switch to the [`main`](https://github.com/JosiahSK/turtlebot3_slam_house/tree/main) branch.
+> For ROS 2 Jazzy (Gazebo Sim / `ros_gz`), switch to the [`main`](https://github.com/JosiahSK/turtlebot3_slam_house/tree/main) branch.
+
+> [!NOTE]
+> **Verification Status (Docker-Tested)**:
+> This package—including builds, `slam_house.launch.py`, map saving, `nav_house.launch.py`, `slam_nav.launch.py`, RViz2 visualization/QoS, and teleop behavior—has been tested in the **ROS 2 Humble Docker container** (`osrf/ros:humble-desktop` via `docker/run.sh`) on an Ubuntu 24.04 host. It has **not** been tested on a native Ubuntu 22.04 install.
 
 <table>
   <tr>
@@ -21,195 +25,242 @@ A ROS 2 package documenting the TurtleBot3 Burger SLAM simulation setup in a Gaz
 
 ## Features
 
-- **Gazebo House World**: Loads the standard TurtleBot3 House simulation environment in Classic Gazebo populated with walls, rooms, and obstacles.
-- **2D Online SLAM**: Uses `slam_toolbox` (online async mode) with tuned mapping parameters.
-- **RViz2 Visualization**: Automatically launches RViz2 pre-configured with Map, Robot Model, LaserScan, TF, and Footprint display plugins.
-- **Custom GUI Teleop**: Includes a standalone Python Tkinter GUI featuring press-to-drive buttons, keyboard arrow key controls, spacebar emergency stop, and real-time speed sliders.
+- **Classic Gazebo House World**: Spawns TurtleBot3 Burger at `(-2.0, -0.5, 0.0)` inside the TurtleBot3 House world via `turtlebot3_gazebo`.
+- **2D Online SLAM (`slam_house.launch.py`)**: Runs `slam_toolbox` (online async mode) using `config/mapper_params_online_async.yaml` with `rviz/slam_house.rviz`.
+- **Nav2 on a Saved Map (`nav_house.launch.py`)**: Runs `nav2_bringup`'s `bringup_launch.py` (`slam:=False`, `use_composition:=False`) with `map_server`, `amcl` (differential motion model, `base_frame_id: base_footprint`, initial pose `(-2.0, -0.5, 0.0)`), and `config/nav2_params.yaml` (`robot_radius: 0.11`, `inflation_radius: 0.3`, max velocities `0.22 m/s` linear / `1.0 rad/s` angular). Does not start `slam_toolbox`.
+- **Simultaneous SLAM + Nav2 (`slam_nav.launch.py`)**: Runs `slam_toolbox` alongside Nav2 (`navigation_launch.py`) without `amcl` or `map_server` so the robot can navigate inside areas as they are mapped.
+- **RViz2 Configurations (`rviz/slam_house.rviz`, `rviz/nav2_house.rviz`)**: `nav2_house.rviz` displays `Map`, `LaserScan`, `TF`, `RobotModel`, `Global Costmap`, `Local Costmap`, `Global Path`, `Local Path`, `Footprint`, the `Navigation 2` panel, and the `Nav2 Goal` tool, with `Transient Local` QoS on `/map`, `/robot_description`, costmaps, and `/local_costmap/published_footprint` so late-joining RViz2 windows still render them.
+- **Idle-Silent Teleop GUI (`scripts/teleop_gui.py`)**: Publishes `/cmd_vel` at 10 Hz only while a button or arrow key is held, sends one zero `Twist` on release or emergency stop, and stays silent when idle so it never fights Nav2.
 
 ---
 
 ## Prerequisites
 
-- **OS**: Ubuntu 22.04 LTS (Jammy Jellyfish)
-- **ROS 2**: ROS 2 Humble Hawksbill
-- **Simulator**: Classic Gazebo (Gazebo 11 / `gazebo_ros_pkgs`, `gazebo_plugins`)
-- **Dependencies**:
-  - `gazebo_ros_pkgs` (`sudo apt install ros-humble-gazebo-ros-pkgs`)
-  - `turtlebot3` packages (`turtlebot3`, `turtlebot3_simulations`, `turtlebot3_msgs`) — `humble` branch
-  - `slam_toolbox` (`sudo apt install ros-humble-slam-toolbox`)
-  - `rviz2`
-  - Python 3 with `tkinter` (`sudo apt install python3-tk`)
+- **Recommended (Tested): Docker + X11 Host**
+  - Docker Engine (`docker`) and an X11 display session (`xhost`, `/tmp/.X11-unix`, and `/dev/dri` for GPU acceleration).
+  - `docker/Dockerfile` builds from `osrf/ros:humble-desktop` and installs `ros-humble-gazebo-ros-pkgs`, `ros-humble-turtlebot3-gazebo`, `ros-humble-slam-toolbox`, `ros-humble-navigation2`, `ros-humble-nav2-bringup`, `python3-tk`, and `python3-colcon-common-extensions`, and preloads the House world furniture models (`cafe_table`, `first_2015_trash_can`, `mailbox`, `table_marble`) into `/usr/share/gazebo-11/models/`.
+- **Alternative (Untested): Native Ubuntu 22.04 LTS**
+  - Ubuntu 22.04 LTS with ROS 2 Humble Desktop, Classic Gazebo (`ros-humble-gazebo-ros-pkgs`, `ros-humble-turtlebot3-gazebo`), `ros-humble-slam-toolbox`, `ros-humble-navigation2`, `ros-humble-nav2-bringup`, `python3-tk`, and `python3-colcon-common-extensions`.
 
 ---
 
-## Installation & Setup
+## Quick Start with Docker (Recommended)
 
-1. **Clone the repository** into your ROS 2 workspace `src` directory on the `humble` branch:
+### 1. Clone and Launch the Humble Container
+
+From your host terminal (inside your home directory, e.g., `~/` — on Ubuntu hosts with Snap Docker, `/tmp` is isolated from container bind mounts):
+
+```bash
+git clone -b humble https://github.com/JosiahSK/turtlebot3_slam_house.git
+cd turtlebot3_slam_house
+./docker/run.sh
+```
+
+What `./docker/run.sh` does automatically:
+- Builds the `turtlebot3_slam_house:humble` image from `docker/Dockerfile` on the first run.
+- Grants local-root X11 access (`xhost +local:root`) for Gazebo, RViz2, and Tkinter GUIs.
+- Starts the container with `--rm`, `--net=host`, `--device /dev/dri`, `-e ROS_DOMAIN_ID=30`, and your clone mounted at `/ws/src/turtlebot3_slam_house`.
+- Sources `/opt/ros/humble/setup.bash` and `/usr/share/gazebo/setup.sh`, and sets `TURTLEBOT3_MODEL=burger` via `/root/.bashrc`.
+
+> [!IMPORTANT]
+> The container runs with `--rm`, so `/ws/build`, `/ws/install`, and `/ws/log` are discarded when you exit the container, while files inside `/ws/src/turtlebot3_slam_house` (including `/ws/src/turtlebot3_slam_house/maps/`) persist on your host.
+
+### 2. Build Inside the Container
+
+Inside the container shell (`/ws`):
+
+```bash
+colcon build --symlink-install
+source install/setup.bash
+```
+
+### 3. Open a Second Terminal in the Running Container
+
+Whenever you need another terminal (for saving a map, sending CLI goals, or inspecting topics with `ROS_DOMAIN_ID=30`), run `./docker/run.sh` again from your host repo directory:
+
+```bash
+./docker/run.sh
+```
+
+While container `turtlebot3_slam_house_humble` is already running, `./docker/run.sh` opens a second shell inside it (`docker exec`) with `/ws/install/setup.bash` already sourced via `/root/.bashrc`.
+
+### 4. Host X11 Cleanup After Exiting
+
+After closing all container shells on the host, revoke the temporary X11 access rule:
+
+```bash
+xhost -local:root
+```
+
+---
+
+## Alternative: Native Ubuntu 22.04 Setup (Untested)
+
+If you are running natively on Ubuntu 22.04 LTS with ROS 2 Humble (not tested in Docker-only verification):
+
+1. Clone into a ROS 2 workspace `src/` folder:
    ```bash
+   mkdir -p ~/slam_ws/src
    cd ~/slam_ws/src
    git clone -b humble https://github.com/JosiahSK/turtlebot3_slam_house.git
    ```
 
-2. **Install TurtleBot3 Humble dependencies**:
+2. Install dependencies from apt / `package.xml`:
    ```bash
-   cd ~/slam_ws/src
-   git clone -b humble https://github.com/ROBOTIS-GIT/turtlebot3.git
-   git clone -b humble https://github.com/ROBOTIS-GIT/turtlebot3_simulations.git
-   git clone -b humble https://github.com/ROBOTIS-GIT/turtlebot3_msgs.git
-   ```
-
-3. **Install system dependencies via rosdep**:
-   ```bash
+   sudo apt update
+   sudo apt install -y python3-tk ros-humble-gazebo-ros-pkgs ros-humble-turtlebot3-gazebo ros-humble-slam-toolbox ros-humble-navigation2 ros-humble-nav2-bringup
    cd ~/slam_ws
    rosdep update
    rosdep install --from-paths src --ignore-src -r -y
    ```
 
-4. **Build the workspace**:
+3. Build and source:
    ```bash
    cd ~/slam_ws
    colcon build --symlink-install
-   ```
-
----
-
-## Full Build & Launch Steps (Humble)
-
-1. Note that the package must sit inside a `src/` folder of a workspace, e.g.:
-   ```text
-   ~/slam_ws/src/turtlebot3_slam_house/
-   ```
-
-2. Install dependencies:
-   ```bash
-   sudo apt update
-   sudo apt install python3-tk
-   cd ~/slam_ws
-   rosdep install --from-paths src --ignore-src -r -y
-   ```
-
-3. Build the workspace:
-   ```bash
-   cd ~/slam_ws
-   colcon build --symlink-install
-   ```
-
-4. Source the environment:
-   ```bash
    source /opt/ros/humble/setup.bash
+   source /usr/share/gazebo/setup.sh
    source ~/slam_ws/install/setup.bash
-   ```
-
-5. Set the TurtleBot3 model:
-   ```bash
    export TURTLEBOT3_MODEL=burger
    ```
 
-6. Launch everything:
-   ```bash
-   ros2 launch turtlebot3_slam_house slam_house.launch.py
-   ```
-
-7. If the launch fails, verify the package is visible:
-   ```bash
-   ros2 pkg list | grep turtlebot3_slam_house
-   ```
+4. When running natively on bare-metal Ubuntu 22.04, replace `/ws/src/turtlebot3_slam_house/maps/` in the map-saving and `nav_house.launch.py` commands below with `~/slam_ws/src/turtlebot3_slam_house/maps/`.
 
 ---
 
-## Quick Start / Launch Instructions
+## Workflows
 
-Source your ROS 2 Humble environment, set the TurtleBot3 model, and execute the launch file:
+### 1. Mapping with `slam_house.launch.py`
+
+Start Gazebo House, `slam_toolbox`, RViz2, and the Teleop GUI:
 
 ```bash
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-export TURTLEBOT3_MODEL=burger
 ros2 launch turtlebot3_slam_house slam_house.launch.py
 ```
 
-This single launch command brings up:
-1. **Classic Gazebo Simulator** (`gazebo_ros`) with TurtleBot3 Burger spawned in the House world (`spawn_entity.py`).
-2. **`slam_toolbox`** node executing asynchronous 2D mapping.
-3. **RViz2** displaying the live map generation.
-4. **Teleop GUI Controller** for driving the robot.
-
----
-
-## Known Limitations & Verification Note
-
-> [!IMPORTANT]
-> **Untested on Live ROS 2 Humble Machine**:
-> This branch was updated to target ROS 2 Humble and Classic Gazebo (`gazebo_ros` / `gazebo_plugins`) based on official Humble package specifications and APIs. However, because the development host machine only has ROS 2 Jazzy installed, end-to-end launch and build execution on this branch could not be verified on a live ROS 2 Humble environment.
-> If running on ROS 2 Humble, please verify that topic names (e.g. `/cmd_vel`, `/scan`, `/odom`, `/tf`) and spawning behavior function as expected.
-
----
-
-## 2D SLAM Mapping in Progress
-
-As the robot explores the environment, `slam_toolbox` processes laser scan data and wheel odometry to dynamically map out walls, doorways, and rooms:
+Drive TurtleBot3 around the house using the Teleop GUI until the walls and rooms are mapped in RViz2:
 
 ![SLAM Mapping in Progress](docs/images/rviz_mapping_in_progress.png)
+
+#### Saving the Map (`/ws/src/turtlebot3_slam_house/maps/`)
+
+Open a second container shell (`./docker/run.sh` from a new host terminal) and save into the mounted repository so the files persist on the host after the container exits:
+
+```bash
+mkdir -p /ws/src/turtlebot3_slam_house/maps
+ros2 run nav2_map_server map_saver_cli -f /ws/src/turtlebot3_slam_house/maps/my_house_map --ros-args -p use_sim_time:=true
+```
+
+This writes `my_house_map.yaml` and `my_house_map.pgm` inside `/ws/src/turtlebot3_slam_house/maps/`. Both `maps/` and `*.pgm` are listed in `.gitignore`, so generated maps are kept out of version control.
+
+#### How to Reset / Restart Mapping
+
+In ROS 2 Humble, `slam_toolbox` is **not** a lifecycle node (so `ros2 lifecycle` commands do not work), and calling `/slam_toolbox/clear_changes` does **not** erase the built map.
+
+To start a fresh mapping session, stop the running launch with `Ctrl+C` in its terminal and relaunch (or restart the `slam_toolbox` node):
+
+```bash
+ros2 launch turtlebot3_slam_house slam_house.launch.py
+```
+
+---
+
+### 2. Navigation on a Saved Map (`nav_house.launch.py`)
+
+Once you have a saved map (for example `/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml`), launch Gazebo House + `map_server` + AMCL + Nav2 + `rviz/nav2_house.rviz` (`slam_toolbox` is not started):
+
+```bash
+ros2 launch turtlebot3_slam_house nav_house.launch.py map:=/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml
+```
+
+AMCL initializes automatically at `(-2.0, -0.5, 0.0)` matching the TurtleBot3 Burger Gazebo spawn pose (`config/nav2_params.yaml`).
+
+Send a navigation goal either by clicking **Nav2 Goal** in RViz2 (see [RViz2 Navigation View & Nav2 Goal](#rviz2-navigation-view--nav2-goal)) or from a second container shell (`./docker/run.sh`):
+
+```bash
+ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose "{pose: {header: {frame_id: 'map'}, pose: {position: {x: -1.0, y: -0.5, z: 0.0}, orientation: {w: 1.0}}}}"
+```
+
+---
+
+### 3. Simultaneous SLAM and Nav2 (`slam_nav.launch.py`)
+
+Run `slam_toolbox` and the Nav2 stack together (without `amcl` or `map_server`) so the robot maps and navigates in the same session:
+
+```bash
+ros2 launch turtlebot3_slam_house slam_nav.launch.py
+```
+
+To also open the Teleop GUI alongside Nav2 so you can drive into new rooms manually while SLAM builds the map:
+
+```bash
+ros2 launch turtlebot3_slam_house slam_nav.launch.py use_teleop:=true
+```
+
+> [!IMPORTANT]
+> **Goals Must Be Inside the Mapped Area**:
+> With `slam_nav.launch.py`, Nav2 plans using only the map cells already built by `slam_toolbox`. Sending goals into unmapped/unknown regions far from explored rooms can cause failed plans or collisions against unscanned walls and furniture. Keep **Nav2 Goal** targets inside the already-mapped free space, and expand the map with short incremental goals or `use_teleop:=true` first.
+
+You can save the map built during `slam_nav.launch.py` at any time with the same `map_saver_cli` command shown above.
+
+---
+
+## Launch Arguments
+
+| Launch File | Argument | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `slam_house.launch.py` | `use_sim_time` | `true` | No | Use Gazebo `/clock` simulation time |
+| `slam_house.launch.py` | `use_rviz` | `true` | No | Launch RViz2 with `rviz/slam_house.rviz` |
+| `slam_house.launch.py` | `use_teleop` | `true` | No | Launch Tkinter `teleop_gui` node |
+| `slam_nav.launch.py` | `use_sim_time` | `true` | No | Use Gazebo `/clock` simulation time |
+| `slam_nav.launch.py` | `use_rviz` | `true` | No | Launch RViz2 with `rviz/nav2_house.rviz` |
+| `slam_nav.launch.py` | `use_teleop` | `false` | No | Launch Tkinter `teleop_gui` node |
+| `nav_house.launch.py` | `map` | — | **Yes** | Full path to saved map `.yaml` file |
+| `nav_house.launch.py` | `use_sim_time` | `true` | No | Use Gazebo `/clock` simulation time |
+| `nav_house.launch.py` | `use_rviz` | `true` | No | Launch RViz2 with `rviz/nav2_house.rviz` |
+| `nav_house.launch.py` | `use_teleop` | `false` | No | Launch Tkinter `teleop_gui` node |
+
+Examples overriding launch arguments:
+
+```bash
+ros2 launch turtlebot3_slam_house slam_house.launch.py use_rviz:=false use_teleop:=false
+```
+
+```bash
+ros2 launch turtlebot3_slam_house nav_house.launch.py map:=/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml use_teleop:=true
+```
+
+---
+
+## RViz2 Navigation View & Nav2 Goal
+
+Both `slam_nav.launch.py` and `nav_house.launch.py` launch RViz2 with `rviz/nav2_house.rviz`, which configures:
+- **Displays**: `Grid`, `RobotModel` (`/robot_description`), `TF` (TurtleBot3 Burger links), `LaserScan` (`/scan`), `Map` (`/map`), `Global Costmap` (`/global_costmap/costmap`), `Global Path` (`/plan`), `Local Costmap` (`/local_costmap/costmap`), `Local Path` (`/local_plan`), and `Footprint` (`/local_costmap/published_footprint`).
+- **Late-Start Compatible QoS**: `/map`, `/robot_description`, global/local costmaps (`costmap` and `costmap_updates`), and `/local_costmap/published_footprint` use `Transient Local` durability so displays still populate even if RViz2 is started after SLAM or Nav2 finishes activating.
+- **Navigation 2 Panel & Tools**: Includes the `Navigation 2` status/control panel (`nav2_rviz_plugins/Navigation 2`), `Nav2 Goal` (`nav2_rviz_plugins/GoalTool`), and `2D Pose Estimate` (`/initialpose`).
+
+### Sending a Goal in RViz2
+
+1. Wait until the **Navigation 2** panel shows Navigation is **active** (map and costmaps visible).
+2. Click **Nav2 Goal** in the top RViz2 toolbar.
+3. Click on a reachable spot inside the free (white/clear) mapped area, hold the mouse button and drag in the desired final heading direction, then release.
+4. Watch the red **Global Path** (`/plan`), blue **Local Path** (`/local_plan`), and live feedback in the **Navigation 2** panel as the robot drives to the goal.
+5. In `nav_house.launch.py`, if AMCL is ever misaligned after moving the robot manually, use **2D Pose Estimate** in the toolbar to set `/initialpose`.
 
 ---
 
 ## Driving the Robot (Teleop Controller)
 
-The custom Teleop GUI (`teleop_gui.py`) automatically opens upon launch.
+The Tkinter Teleop GUI (`scripts/teleop_gui.py`, installed as executable `teleop_gui`) opens automatically for `slam_house.launch.py` (`use_teleop:=true` by default) and can optionally be enabled in Nav2 launches with `use_teleop:=true` or launched standalone via `ros2 run turtlebot3_slam_house teleop_gui`.
 
 <p align="center">
   <img src="docs/images/teleop_gui.png" alt="TurtleBot3 Teleop GUI Controller" width="380">
 </p>
 
-- **On-Screen Directional Buttons**: Click and hold **▲ UP**, **◄ LEFT**, **▼ DOWN**, or **► RIGHT** to steer.
-- **Keyboard Arrow Keys**: Focus the GUI window and use the **Up**, **Down**, **Left**, and **Right** arrow keys.
-- **Emergency Stop**: Click the red **STOP** button or press the **Spacebar** to immediately halt robot movement.
-- **Speed Adjustment**: Adjust the **Linear Speed** (0.02 – 0.50 m/s) and **Angular Speed** (0.10 – 2.00 rad/s) sliders dynamically while driving.
-
----
-
-## How to Save the Map
-
-Once you have explored the environment and built a satisfactory map in RViz:
-
-1. Open a new terminal and source the workspace:
-   ```bash
-   source /opt/ros/humble/setup.bash
-   source ~/slam_ws/install/setup.bash
-   ```
-
-2. Save the map using `nav2_map_server`:
-   ```bash
-   mkdir -p maps
-   ros2 run nav2_map_server map_saver_cli -f maps/my_house_map
-   ```
-   This will generate `my_house_map.yaml` and `my_house_map.pgm`.
-
-> **Note**: The `maps/` directory and `.pgm` image files are intentionally listed in `.gitignore`. Maps are generated local artifacts and are kept out of version control so users can map and save their own custom sessions.
-
----
-
-## How to Reset / Restart Mapping
-
-If you want to start a fresh mapping session without restarting the entire simulation:
-
-### Method 1: Quick Service / Node Reset
-Clear the current map data in `slam_toolbox` via ROS 2 service:
-```bash
-ros2 service call /slam_toolbox/clear_changes slam_toolbox/srv/Clear
-```
-Alternatively, reset the `slam_toolbox` lifecycle node:
-```bash
-ros2 lifecycle set /slam_toolbox shutdown
-ros2 lifecycle set /slam_toolbox configure
-ros2 lifecycle set /slam_toolbox activate
-```
-
-### Method 2: Full Relaunch
-Terminate the running launch command in your terminal (`Ctrl+C`) and re-run:
-```bash
-ros2 launch turtlebot3_slam_house slam_house.launch.py
-```
+- **Idle-Silent `/cmd_vel` Publishing**: Publishes `/cmd_vel` at 10 Hz **only while** an on-screen directional button or keyboard arrow key is held. When idle, it sends nothing so it does not compete with Nav2 velocity commands.
+- **Clean Release & Emergency Stop**: Releasing the button/key, losing window focus, clicking **STOP**, or pressing **Spacebar** publishes a single zero `Twist` message and immediately stops publishing.
+- **Smooth Hold & Safety Interlock**: X11 keyboard auto-repeat is debounced (`30 ms` release debounce) so holding an arrow key drives continuously without stuttering. If **STOP** or **Spacebar** is triggered while an arrow key is still held down, that key remains suppressed until it is released and pressed again.
+- **Speed Sliders**: Linear speed `0.02 – 0.50 m/s` (default `0.15 m/s`) and angular speed `0.10 – 2.00 rad/s` (default `0.80 rad/s`). Note that autonomous Nav2 speed in `config/nav2_params.yaml` is capped at `0.22 m/s` linear and `1.0 rad/s` angular (TurtleBot3 Burger limits).
 
 ---
 
@@ -217,36 +268,44 @@ ros2 launch turtlebot3_slam_house slam_house.launch.py
 
 ```text
 turtlebot3_slam_house/
-├── CMakeLists.txt                        # CMake build configuration
-├── LICENSE                               # Apache License 2.0
-├── package.xml                           # ROS 2 package metadata and dependencies
-├── README.md                             # Project documentation
-├── .gitignore                            # ROS 2 workspace git ignore definitions
+├── .gitignore                              # Ignores build/, install/, log/, __pycache__/, maps/, *.pgm
+├── CMakeLists.txt                          # Installs scripts/teleop_gui.py as teleop_gui plus launch/, rviz/, config/
+├── LICENSE                                 # Apache License 2.0
+├── README.md                               # Project documentation and ROS 2 Humble Study Guide
+├── package.xml                             # ROS 2 package metadata and runtime dependencies
 ├── config/
-│   └── mapper_params_online_async.yaml   # SLAM Toolbox online async mapping parameters
+│   ├── mapper_params_online_async.yaml     # SLAM Toolbox online async mapping parameters
+│   └── nav2_params.yaml                    # Nav2 parameters for TurtleBot3 Burger (Humble, use_sim_time: true)
+├── docker/
+│   ├── Dockerfile                          # osrf/ros:humble-desktop + Humble Gazebo/SLAM/Nav2 pkgs + house models
+│   └── run.sh                              # X11, /dev/dri, --net=host, ROS_DOMAIN_ID=30 container runner
 ├── docs/
-│   └── images/                           # Screenshots and visuals
+│   └── images/                             # Screenshots for README
 │       ├── gazebo_house_world.png
 │       ├── rviz_mapping_in_progress.png
 │       ├── rviz_map_complete.png
 │       └── teleop_gui.png
 ├── launch/
-│   └── slam_house.launch.py              # Main bringup launch file (Gazebo + SLAM + RViz2 + Teleop GUI)
+│   ├── slam_house.launch.py                # Gazebo House + slam_toolbox + rviz/slam_house.rviz + teleop_gui
+│   ├── slam_nav.launch.py                  # Gazebo House + slam_toolbox + Nav2 navigation_launch + rviz/nav2_house.rviz
+│   └── nav_house.launch.py                 # Gazebo House + Nav2 bringup (map_server + AMCL) + rviz/nav2_house.rviz
 ├── rviz/
-│   └── slam_house.rviz                   # Pre-configured RViz2 display layout
+│   ├── slam_house.rviz                     # Mapping RViz2 layout (Map & RobotModel set to Transient Local)
+│   └── nav2_house.rviz                     # Navigation RViz2 layout (costmaps, paths, footprint, Nav2 panel & GoalTool)
 └── scripts/
-    └── teleop_gui.py                     # Standalone Tkinter GUI teleop controller node
+    └── teleop_gui.py                       # Idle-silent Tkinter teleop GUI node (/cmd_vel only when driving)
 ```
 
 ---
 
-## Reference Package Versions & Branches
+## Reference Environment & Packages (ROS 2 Humble)
 
-- **ROS 2 Distribution**: ROS 2 Humble Hawksbill (Ubuntu 22.04 LTS)
-- **`turtlebot3`**: `humble` branch
-- **`turtlebot3_simulations`**: `humble` branch (`turtlebot3_gazebo` house world)
-- **`turtlebot3_msgs`**: `humble` branch
-- **`slam_toolbox`**: `humble` branch
+- **Base Image**: `osrf/ros:humble-desktop` (Ubuntu 22.04 LTS / ROS 2 Humble Hawksbill)
+- **`ros-humble-gazebo-ros-pkgs`**: Classic Gazebo 11 ROS 2 integration
+- **`ros-humble-turtlebot3-gazebo`**: TurtleBot3 House world, Burger model, and Gazebo plugins
+- **`ros-humble-slam-toolbox`**: 2D graph-based SLAM (`online_async_launch.py`)
+- **`ros-humble-navigation2` / `ros-humble-nav2-bringup`**: Nav2 stack (`navigation_launch.py`, `bringup_launch.py`, `map_server`, `amcl`)
+- **`python3-tk` / `python3-colcon-common-extensions`**: Tkinter GUI support and workspace build tooling
 
 ---
 
@@ -256,29 +315,27 @@ This project is licensed under the [Apache License 2.0](LICENSE).
 
 ---
 
-## 📘 ROS 2 Humble Study Guide (For Students)
+## ROS 2 Humble Study Guide (For Students)
 
-Welcome to the beginner study guide! If you are a student brand new to robotics, Linux terminals, or ROS 2, this guide is written specifically for you. Think of this section as your friendly Teaching Assistant (TA) holding office hours—we will break down complex concepts into simple ideas, use real-world analogies, and connect everything directly to the code in this `turtlebot3_slam_house` repository.
+Welcome to the beginner study guide! If you are a student new to robotics, Linux terminals, Docker containers, or ROS 2, this guide connects core ROS 2 concepts directly to the files in `turtlebot3_slam_house`.
 
 ---
 
 ### 1. What is ROS 2?
 
-Imagine building a modern autonomous robot, like a self-driving vacuum cleaner or a Mars rover. A robot is not just one single software program running on a computer; it is a team of specialized software components working together. You have sensors (like laser scanners and camera sensors), motors driving the wheels, navigation algorithms planning paths, and user interfaces displaying live maps. ROS 2, which stands for **Robot Operating System 2**, is the software framework that connects all of these separate pieces together seamlessly.
+A modern robot is not one giant program—it is a team of specialized programs working together: sensor drivers reading lidar scans, state publishers tracking robot geometry, SLAM nodes building a map, navigation planners computing paths, and GUIs showing what the robot sees. **ROS 2 (Robot Operating System 2)** is the middleware framework that lets all of these pieces talk over named topics, services, actions, and coordinate transforms (`tf2`).
 
-Despite its name, ROS 2 is not a traditional operating system like Windows, macOS, or Linux. You cannot install ROS 2 on a bare computer without an OS already present. Instead, ROS 2 runs on top of your existing operating system (specifically Linux Ubuntu 22.04 LTS for ROS 2 Humble) as **middleware**—plumbing software that sits between your operating system and your robot application code. Think of middleware as a universal translation layer: it allows a Python script controlling a graphical user interface to speak effortlessly to a C++ program controlling motor drivers or processing high-speed lidar sensor data, even if those programs run on completely different chips or physical computers.
+ROS 2 is not an operating system kernel like Linux or Windows; ROS 2 Humble runs on top of Ubuntu 22.04 Linux (or inside our Ubuntu 22.04 Docker container if your host runs a newer Ubuntu release such as 24.04).
 
-Why do robots need ROS 2? Without middleware like ROS 2, every robotics engineer would have to write custom network socket protocols, sensor data serializers, and thread scheduling logic from scratch every time they wanted to build a robot. ROS 2 provides standardized messaging tools, sensor data formats, coordinate transformation libraries, and simulation interfaces so you can focus on building intelligent robot behavior instead of reinventing basic computer communication.
+> **Checkpoint**
+>
+> **Question**: Is ROS 2 an operating system like Linux or Windows that boots your computer hardware?
+>
+> **Answer**: No! ROS 2 is **middleware** (libraries and communication tools) running on top of Linux so separate robotics programs can communicate seamlessly.
 
-> **✅ Checkpoint**
-> 
-> **Question**: Is ROS 2 an operating system like Linux or Windows that boots up your computer hardware?
-> 
-> **Answer**: No! ROS 2 is **middleware** (a set of software libraries and communication tools) that runs on top of an existing operating system like Ubuntu Linux to help different robot software components communicate with each other.
-
-> **🛠️ Try It Yourself**
-> 
-> Verify that ROS 2 Humble is properly installed and active on your system by checking the `$ROS_DISTRO` environment variable in your terminal:
+> **Try It Yourself**
+>
+> Inside the container (`./docker/run.sh`) or on a Humble system, verify the active ROS 2 distribution:
 > ```bash
 > source /opt/ros/humble/setup.bash
 > echo $ROS_DISTRO
@@ -289,380 +346,200 @@ Why do robots need ROS 2? Without middleware like ROS 2, every robotics engineer
 
 ### 2. Core Building Blocks
 
-To understand how ROS 2 operates, let us explore its five core building blocks using real-world analogies and concrete examples from this repository.
-
 #### Node (A Single Running Program)
-- **Definition**: A **Node** is a single running process (a standalone computer program) that performs one specific job in a robotics system. For instance, one node might read data from a laser scanner, while another node controls wheel speeds.
-- **Analogy**: Think of nodes as individual chefs in a restaurant kitchen: one chef chops vegetables, one chef grills meat, and a dishwasher washes plates. Each worker focuses on one specific job, but together they produce full meals.
-- **Concrete Example**: In `turtlebot3_slam_house`, `scripts/teleop_gui.py` runs as a dedicated node named `teleop_gui`. Its sole job is to display a graphical window, capture your button clicks or arrow key presses, and translate them into movement commands.
+- **Definition**: A **Node** is one standalone process with a single responsibility.
+- **Concrete Example**: `scripts/teleop_gui.py` runs as the `/teleop_gui` node. Nav2 adds specialized lifecycle nodes such as `/planner_server`, `/controller_server`, `/bt_navigator`, `/behavior_server`, `/velocity_smoother`, `/map_server`, and `/amcl`.
 
-> **✅ Checkpoint**
-> 
-> **Question**: Why does ROS 2 break a robot system into many small nodes instead of writing one giant program?
-> 
-> **Answer**: Modular design makes system components isolated and reusable! If one node crashes (for instance, if your graphical user interface closes), other critical nodes (like emergency safety braking or sensor processing) continue running safely, and you can swap out components without rewriting your entire codebase.
-
-#### Topic (A Communication Channel)
-- **Definition**: A **Topic** is a named data channel used for asynchronous communication between nodes. A node that produces data sends messages to a topic as a **Publisher**, while a node that wants to read that data listens to the topic as a **Subscriber**.
-- **Analogy**: Imagine a radio station broadcasting on a specific frequency (channel). The radio station DJ is the *publisher*, broadcasting music without needing to know who is listening. Anyone who tunes their radio to that frequency is a *subscriber*, receiving the music in real-time.
-- **Concrete Example**: The `teleop_gui` node acts as a **Publisher** that publishes speed velocity commands onto the topic `/cmd_vel` (using the message type `geometry_msgs/msg/Twist`). The Gazebo simulator (or physical robot motor controller) acts as a **Subscriber** to `/cmd_vel`, listening for those velocity commands to turn the robot's physical wheels.
-
-> **✅ Checkpoint**
-> 
-> **Question**: If a publisher node publishes data onto a topic, does it need to know which specific subscriber nodes are listening?
-> 
-> **Answer**: No! Communication over topics is completely decoupled. Publishers simply broadcast data to the topic name, and subscribers listen to the topic name, allowing nodes to operate independently without knowing about each other's existence.
+#### Topic (A Publish/Subscribe Channel)
+- **Definition**: A **Topic** is a named message bus for asynchronous data streams. **Publishers** send messages without knowing who listens; **Subscribers** receive them.
+- **Concrete Example**: `teleop_gui` publishes `geometry_msgs/msg/Twist` messages to `/cmd_vel` only while you hold a key or button. During autonomous navigation, Nav2's `velocity_smoother` publishes smoothed `Twist` messages to `/cmd_vel` for Gazebo's `turtlebot3_diff_drive` plugin.
+- **QoS & `Transient Local` vs `Volatile`**: Latched topics that rarely change—such as `/robot_description`, `/tf_static`, `/map`, `/global_costmap/costmap`, `/local_costmap/costmap`, and `/local_costmap/published_footprint`—publish with **`Transient Local`** durability so late-starting subscribers like RViz2 still receive the latest message immediately. Streaming data like `/scan` and replanned trajectories (`/plan`, `/local_plan`) use **`Volatile`** durability.
 
 #### Package (An Organized App Folder)
-- **Definition**: A **Package** is an organized directory containing ROS 2 code, configuration files, launch scripts, custom message definitions, and build manifests (`package.xml` and `CMakeLists.txt`). It is the fundamental unit of code distribution in ROS 2.
-- **Analogy**: Think of a package like a specific software app downloaded from an app store (like Spotify or VS Code). It contains all the code, assets, and settings needed for that specific application to work.
-- **Concrete Example**: `turtlebot3_slam_house` is a ROS 2 package! It bundles together the launch script (`launch/slam_house.launch.py`), mapping configuration (`config/mapper_params_online_async.yaml`), RViz display layout (`rviz/slam_house.rviz`), and teleoperation GUI (`scripts/teleop_gui.py`).
-
-> **✅ Checkpoint**
-> 
-> **Question**: What two essential files must be present at the root of a folder to make ROS 2 recognize it as a valid package?
-> 
-> **Answer**: `package.xml` (which defines package metadata and dependencies) and a build file like `CMakeLists.txt` (for CMake packages) or `setup.py` (for pure Python packages).
+- **Definition**: A **Package** bundles launch files, configs, nodes, and manifests (`package.xml` + `CMakeLists.txt`).
+- **Concrete Example**: `turtlebot3_slam_house` bundles `launch/slam_house.launch.py`, `launch/slam_nav.launch.py`, `launch/nav_house.launch.py`, `config/mapper_params_online_async.yaml`, `config/nav2_params.yaml`, `rviz/slam_house.rviz`, `rviz/nav2_house.rviz`, and `scripts/teleop_gui.py`.
 
 #### Workspace (Your Project Binder)
-- **Definition**: A **Workspace** is a dedicated directory on your computer where you clone, edit, compile, and manage one or more ROS 2 packages together.
-- **Analogy**: A workspace is like a student's project binder for a class. Inside your binder (`slam_ws`), you keep multiple subject folders (`turtlebot3_slam_house`, `slam_toolbox`, `turtlebot3`). When you build your workspace, you build all the packages inside your binder at once.
-- **Concrete Example**: `~/slam_ws` is our ROS 2 workspace. Inside `~/slam_ws/src/`, we store our package `turtlebot3_slam_house` alongside related dependencies.
-
-> **✅ Checkpoint**
-> 
-> **Question**: Can a single ROS 2 workspace contain more than one package inside its `src/` folder?
-> 
-> **Answer**: Yes! A workspace `src/` folder can hold as many packages as you need for your project, and the build tool (`colcon build`) will automatically compile all of them in dependency order.
+- **Definition**: A **Workspace** is the parent directory containing `src/` where `colcon build` compiles and installs packages.
+- **Concrete Example**: Inside the Docker container, your workspace is `/ws` (with your host repo mounted at `/ws/src/turtlebot3_slam_house`). Natively, it is `~/slam_ws`.
 
 #### Launch File (The Conductor)
-- **Definition**: A **Launch file** is a Python, XML, or YAML script that automates starting multiple ROS 2 nodes, setting environment variables, and loading parameter files with a single command.
-- **Analogy**: Think of a launch file as an orchestra conductor who raises their baton and signals all instruments (nodes) to start playing together at the exact right moment.
-- **Concrete Example**: `launch/slam_house.launch.py` is our master bringup launch file. Instead of opening 5 separate terminals to manually launch Gazebo, `robot_state_publisher`, `slam_toolbox`, `rviz2`, and `teleop_gui.py`, one launch command starts all of them together.
+- **Definition**: A **Launch file** starts and configures multiple ROS 2 nodes together.
+- **Concrete Example**: This package provides three launch files:
+  - `launch/slam_house.launch.py` — Gazebo House + `slam_toolbox` + `rviz/slam_house.rviz` + `teleop_gui`
+  - `launch/slam_nav.launch.py` — Gazebo House + `slam_toolbox` + Nav2 (`navigation_launch.py`) + `rviz/nav2_house.rviz`
+  - `launch/nav_house.launch.py` — Gazebo House + Nav2 (`bringup_launch.py` with `map_server` + `amcl`) + `rviz/nav2_house.rviz`
 
-> **✅ Checkpoint**
-> 
-> **Question**: What happens if you attempt to execute a launch file without sourcing `install/setup.bash` first?
-> 
-> **Answer**: ROS 2 will not be able to locate the package or its launch file, resulting in a `PackageNotFoundError`.
+> **Checkpoint**
+>
+> **Question**: What happens if you try to run `ros2 launch turtlebot3_slam_house slam_house.launch.py` before running `source install/setup.bash`?
+>
+> **Answer**: ROS 2 will not find the `turtlebot3_slam_house` package in `$AMENT_PREFIX_PATH` and will raise `Package 'turtlebot3_slam_house' not found`.
 
-> **🛠️ Try It Yourself**
-> 
-> List all packages currently recognized in your ROS 2 environment:
+> **Try It Yourself**
+>
+> Verify that your built workspace sees the package (run from `/ws` in Docker after `colcon build --symlink-install`):
 > ```bash
 > source /opt/ros/humble/setup.bash
-> source ~/slam_ws/install/setup.bash
-> ros2 pkg list | grep turtlebot3
+> source /ws/install/setup.bash
+> ros2 pkg list | grep turtlebot3_slam_house
 > ```
-> *Expected output*: You will see `turtlebot3_slam_house` and other installed TurtleBot3 packages listed in your terminal.
+> *Expected output*: `turtlebot3_slam_house`
 
 ---
 
 ### 3. Anatomy of This Workspace
 
-Now let us step inside the folder structure of `~/slam_ws` to understand how files are compiled, organized, and launched.
+Inside the Docker container (`/ws`) or a native workspace (`~/slam_ws`):
 
 ```text
-slam_ws/                        # Workspace root directory
-├── src/                        # SOURCE SPACE: Human-written code lives here
-│   └── turtlebot3_slam_house/  # Our ROS 2 package
-├── build/                      # BUILD SPACE: Temporary compilation files
-├── install/                    # INSTALL SPACE: Compiled binaries and runnable scripts
-└── log/                        # LOG SPACE: Build log files for debugging
+/ws/                                      # Workspace root inside Docker container (~/slam_ws on native Linux)
+├── src/                                  # SOURCE SPACE: Mounted host repo lives here
+│   └── turtlebot3_slam_house/            # Our ROS 2 package (persists on host)
+├── build/                                # BUILD SPACE: CMake/ament intermediate build files
+├── install/                              # INSTALL SPACE: Executables, launch files, setup.bash
+└── log/                                  # LOG SPACE: colcon build logs
 ```
-
-#### Why `src/`, `build/`, `install/`, and `log/` Exist
-- **`src/` (Source space)**: This is the **only** directory where you write and edit code! You clone Git repositories or place custom package folders inside `src/`.
-- **`build/` (Build space)**: Created automatically when you run `colcon build`. It stores intermediate build files (like object code `.o` files and CMake build caches). You never need to edit files in `build/`.
-- **`install/` (Install space)**: Created automatically by `colcon build`. Contains finished executable binaries, Python scripts, launch files, and setup scripts (`install/setup.bash`). Sourcing `install/setup.bash` updates your environment variables (`PATH`, `PYTHONPATH`, `AMENT_PREFIX_PATH`) so ROS 2 can find your compiled packages.
-- **`log/` (Log space)**: Contains text logs produced by `colcon` during compilation, which are helpful when diagnosing build errors.
-- **What `colcon build` does**: `colcon` reads each package's manifest files in `src/`, computes the build dependency order, compiles C++ binaries, copies or symlinks Python scripts into `install/`, and generates environment setup scripts.
 
 #### Manifest Files: `package.xml` vs `CMakeLists.txt`
-Every ROS 2 package has two fundamental files that tell the system how to treat its contents:
+- **`package.xml`**: Declares runtime dependencies (`rclpy`, `geometry_msgs`, `turtlebot3_gazebo`, `gazebo_ros`, `slam_toolbox`, `navigation2`, `nav2_bringup`, `nav2_map_server`, `rviz2`, `robot_state_publisher`).
+- **`CMakeLists.txt`**: Installs `scripts/teleop_gui.py` as executable `teleop_gui` into `lib/turtlebot3_slam_house/`, and installs `launch/`, `rviz/`, and `config/` into `share/turtlebot3_slam_house/`.
 
-- **`package.xml` (The Package Passport)**: Declares package metadata (name, version, author, license) and lists all software dependencies. For example, `package.xml` in `turtlebot3_slam_house` lists `<exec_depend>slam_toolbox</exec_depend>` and `<exec_depend>rviz2</exec_depend>`. When you run `rosdep install`, ROS 2 reads `package.xml` to automatically download missing packages via `apt`.
-- **`CMakeLists.txt` (The Build Blueprint)**: Contains step-by-step compilation and installation instructions for the CMake build engine. In `turtlebot3_slam_house`, `CMakeLists.txt` tells `colcon` to copy `scripts/teleop_gui.py` into `lib/turtlebot3_slam_house/` and copy the `launch/`, `rviz/`, and `config/` folders into `share/turtlebot3_slam_house/`.
+#### How the Launch Files Connect Nodes
 
-#### Node-by-Node Walkthrough of `launch/slam_house.launch.py`
-When you execute `ros2 launch turtlebot3_slam_house slam_house.launch.py`, ROS 2 executes a Python script that orchestrates 6 key processes:
+In **`launch/slam_house.launch.py`** (mapping only):
 
 ```text
-                                [ teleop_gui node ]
-                                         │
-                                         ▼ (publishes velocity commands)
-                                    /cmd_vel
-                                         │
-                                         ▼
-[ Gazebo Simulator ] ───► /scan ───► [ slam_toolbox ] ───► /map ───► [ RViz2 Visualization ]
-  (Physics & Robot)       (Lidar)      (2D Mapping)         (Grid)     (3D Dashboard)
-         │                                   ▲
-         └──────────────► /tf ───────────────┘
-                     (Odometry)
+                 [ teleop_gui ]  (publishes ONLY while held; silent when idle)
+                        │
+                        ▼
+                     /cmd_vel
+                        │
+                        ▼
+[ Gazebo House ] ───► /scan ───► [ slam_toolbox ] ───► /map ───► [ RViz2 ]
+  spawn (-2,-0.5)       │               ▲
+                        └────► /tf ─────┘
 ```
 
-1. **`set_tb3_model`**: Exports the environment variable `TURTLEBOT3_MODEL=burger` so all downstream launch files know which robot model to load.
-2. **`turtlebot3_house_cmd` (Gazebo & Robot State)**:
-   - **Gazebo Simulator**: Starts the 3D physics simulator, loading the standard Gazebo House world populated with walls, doors, and furniture.
-   - **`spawn_entity`**: Reads the TurtleBot3 Burger URDF (Unified Robot Description Format) XML file and spawns the 3D robot model into Gazebo at coordinates `(0, 0, 0)`.
-   - **`robot_state_publisher`**: Publishes the robot's 3D kinematic structure and transformation frame tree (`/tf`), linking wheel movements (`odom`) to the robot's base chassis (`base_footprint`) and lidar sensor (`base_scan`).
-3. **`slam_toolbox_cmd` (`slam_toolbox` node)**:
-   - Starts the asynchronous 2D mapping node using settings from `config/mapper_params_online_async.yaml`. It subscribes to `/scan` (lidar data from Gazebo) and `/tf` (robot movement), running graph-based SLAM algorithms to output the live occupancy grid map on topic `/map`.
-4. **`rviz2_cmd` (`rviz2` node)**:
-   - Launches RViz2 pre-loaded with `rviz/slam_house.rviz`. It subscribes to `/map`, `/scan`, and `/tf` to display a live 3D visual dashboard of the robot and generated map on your screen.
-5. **`teleop_gui_cmd` (`scripts/teleop_gui.py` node)**:
-   - Launches our custom Python Tkinter interface. When you press key arrows or click buttons, it publishes `Twist` velocity messages to `/cmd_vel`, which Gazebo receives to drive the virtual robot wheels.
+1. **`set_tb3_model`**: Exports `TURTLEBOT3_MODEL=burger`.
+2. **`turtlebot3_house_cmd`**: Starts Classic Gazebo (`gzserver` + `gzclient`) with the House world, spawns TurtleBot3 Burger's SDF model (`spawn_entity.py`) at `(-2.0, -0.5, 0.0)`, and starts `robot_state_publisher` reading the Burger URDF to broadcast `/robot_description` and `/tf_static`.
+3. **`slam_toolbox_cmd`**: Starts `slam_toolbox` (`online_async_launch.py`) with `config/mapper_params_online_async.yaml`, consuming `/scan` and `/tf` (`odom -> base_footprint`) to publish `/map` and the `map -> odom` transform.
+4. **`rviz2_cmd`** (when `use_rviz:=true`): Launches RViz2 with `rviz/slam_house.rviz`.
+5. **`teleop_gui_cmd`** (when `use_teleop:=true`): Launches `teleop_gui`, publishing `Twist` messages to `/cmd_vel` at 10 Hz only while driving.
 
-> **✅ Checkpoint**
-> 
-> **Question**: Which folder in your ROS 2 workspace should you directly edit code in?
-> 
-> **Answer**: `src/`! The `build/` and `install/` directories are automatically generated by `colcon build` and will be overwritten whenever you rebuild your workspace.
+In **Nav2 launches** (`nav_house.launch.py` and `slam_nav.launch.py`):
+- **`nav_house.launch.py`**: `map_server` serves the saved `.yaml`/`.pgm` map on `/map`, `amcl` localizes the robot using `/scan` and `/odom` (publishing `map -> odom`), and `planner_server`, `controller_server`, `behavior_server`, and `velocity_smoother` convert `/navigate_to_pose` goals into `/cmd_vel` commands.
+- **`slam_nav.launch.py`**: Uses `slam_toolbox` instead of `map_server` + `amcl` so `/map` grows dynamically while Nav2 navigates within the already-mapped space.
 
-> **🛠️ Try It Yourself**
-> 
-> Rebuild your workspace using `colcon build` to observe how `colcon` processes packages in `src/`:
+> **Try It Yourself**
+>
+> Rebuild from `/ws` inside the container:
 > ```bash
-> cd ~/slam_ws
+> cd /ws
 > colcon build --symlink-install
+> source /ws/install/setup.bash
 > ```
-> *Expected output*: `colcon` will compile your packages and report `Summary: X packages finished`.
 
 ---
 
 ### 4. Essential CLI Commands
 
-Here is a breakdown of the seven essential command-line tools you will use every day in ROS 2.
-
-#### 1. Sourcing the ROS 2 Environment
-```bash
-source /opt/ros/humble/setup.bash
-```
-- **Syntax Breakdown**:
-  - `source`: Bash command that executes script commands in your current terminal session without opening a subshell.
-  - `/opt/ros/humble/setup.bash`: Absolute file path to the system-installed ROS 2 Humble setup file.
-- **Under the Hood**: Populates essential system environment variables (`PATH`, `LD_LIBRARY_PATH`, `PYTHONPATH`, `AMENT_PREFIX_PATH`, `ROS_DISTRO=humble`) so your terminal can recognize commands like `ros2`, `colcon`, and system ROS libraries.
-
-#### 2. Building the Workspace
-```bash
-colcon build --symlink-install
-```
-- **Syntax Breakdown**:
-  - `colcon`: The standard ROS 2 command-line build tool manager.
-  - `build`: Subcommand instructing colcon to compile packages inside `src/`.
-  - `--symlink-install`: Optional flag creating symbolic links (shortcuts) to non-compiled files (like Python scripts, launch files, and YAML configs) in `install/`.
-- **Under the Hood**: Reads manifest files in `src/`, compiles C++ code, and links Python/launch files into `install/`. The `--symlink-install` flag is a huge time-saver: edits made to Python scripts or launch files take effect immediately without needing to rerun `colcon build`!
-
-#### 3. Executing a Launch File
-```bash
-ros2 launch turtlebot3_slam_house slam_house.launch.py
-```
-- **Syntax Breakdown**:
-  - `ros2`: Main CLI entrypoint for ROS 2 tools.
-  - `launch`: Subcommand used to run launch files.
-  - `turtlebot3_slam_house`: Name of the target package.
-  - `slam_house.launch.py`: Name of the launch file inside the package `share/` directory.
-- **Under the Hood**: Locates the installed launch script in `install/turtlebot3_slam_house/share/turtlebot3_slam_house/launch/`, evaluates its node launch definitions, sets environment variables, and launches all specified nodes concurrently.
-
-#### 4. Running a Single Node
-```bash
-ros2 run turtlebot3_slam_house teleop_gui
-```
-- **Syntax Breakdown**:
-  - `ros2`: Main ROS 2 CLI tool.
-  - `run`: Subcommand used to start a single node executable.
-  - `turtlebot3_slam_house`: Package name.
-  - `teleop_gui`: Name of the installed executable binary or script.
-- **Under the Hood**: Looks up the package binary directory in `install/turtlebot3_slam_house/lib/turtlebot3_slam_house/` and executes `teleop_gui` as a single standalone process.
-
-#### 5. Inspecting Topics and Live Messages
-```bash
-ros2 topic list
-ros2 topic echo /cmd_vel
-```
-- **Syntax Breakdown**:
-  - `ros2 topic list`: Lists all active topic channels currently registered across all running nodes.
-  - `ros2 topic echo`: Creates a temporary command-line subscriber node listening to a specific topic.
-  - `/cmd_vel`: Target topic name to intercept.
-- **Under the Hood**: Queries the ROS 2 graph discovery network. `ros2 topic echo` initializes a hidden node, subscribes to `/cmd_vel`, deserializes binary network packets into human-readable text, and prints published velocity data live to your terminal.
-
-#### 6. Listing Available Packages
-```bash
-ros2 pkg list
-```
-- **Syntax Breakdown**:
-  - `ros2`: Main ROS 2 CLI tool.
-  - `pkg`: Subcommand for querying package information.
-  - `list`: Command argument to print all discovered packages.
-- **Under the Hood**: Scans all directories registered in `$AMENT_PREFIX_PATH` (including `/opt/ros/humble/` and `~/slam_ws/install/`) and prints an alphabetical list of all valid ROS 2 packages found.
-
-#### 7. Automatically Installing System Dependencies
-```bash
-rosdep install --from-paths src --ignore-src -r -y
-```
-- **Syntax Breakdown**:
-  - `rosdep`: ROS dependency manager tool.
-  - `install`: Command argument instructing rosdep to install missing packages.
-  - `--from-paths src`: Instructs rosdep to scan `package.xml` files inside `src/`.
-  - `--ignore-src`: Skips installing dependencies if the package itself is present inside `src/`.
-  - `-r`: Recursive flag; continues installing even if a specific package encounters an error.
-  - `-y`: Automatically answers "yes" to all Linux `apt` confirmation prompts.
-- **Under the Hood**: Parses `<depend>`, `<exec_depend>`, and `<build_depend>` tags across all `package.xml` files in `src/`, maps ROS dependency keys to Linux Ubuntu `apt` package names (e.g. `ros-humble-slam-toolbox`), and invokes `sudo apt-get install` to install missing packages automatically.
-
-> **✅ Checkpoint**
-> 
-> **Question**: Why is the `--symlink-install` flag so useful when running `colcon build` during Python development?
-> 
-> **Answer**: It creates symbolic links to Python scripts and launch files in the `install/` directory instead of copying them. This means edits made to Python files in `src/` take effect immediately without requiring a rebuild!
-
-> **🛠️ Try It Yourself**
-> 
-> Practice inspecting active ROS 2 topics in your workspace (make sure you source your workspace setup file first!):
-> ```bash
-> source /opt/ros/humble/setup.bash
-> source ~/slam_ws/install/setup.bash
-> ros2 topic list
-> ```
-> *Expected output*: A list of active system topics in your ROS 2 environment.
+1. **Source ROS 2 and the workspace** (inside `/ws` in Docker):
+   ```bash
+   source /opt/ros/humble/setup.bash
+   source /ws/install/setup.bash
+   ```
+2. **Build with symlinks** (so edits to `.py`, `.launch.py`, `.yaml`, and `.rviz` files don't require rebuilding if using `--symlink-install`, except newly added files):
+   ```bash
+   colcon build --symlink-install
+   ```
+3. **Launch mapping, navigation, or SLAM + Nav2**:
+   ```bash
+   ros2 launch turtlebot3_slam_house slam_house.launch.py
+   ```
+4. **Run the standalone Teleop GUI node**:
+   ```bash
+   ros2 run turtlebot3_slam_house teleop_gui
+   ```
+5. **Inspect active topics and message rates**:
+   ```bash
+   ros2 topic list
+   ros2 topic hz /cmd_vel
+   ```
+   When `teleop_gui` is idle, `ros2 topic hz /cmd_vel` prints nothing; while driving with an arrow key or button, it reports roughly `10 Hz`.
+6. **Check Nav2 lifecycle node states**:
+   ```bash
+   ros2 lifecycle nodes
+   ros2 lifecycle get /bt_navigator
+   ```
+7. **Check `TURTLEBOT3_MODEL`**:
+   ```bash
+   export TURTLEBOT3_MODEL=burger
+   echo $TURTLEBOT3_MODEL
+   ```
+   *Expected output*: `burger`
 
 ---
 
 ### 5. Troubleshooting Lab
 
-Below are six common "mysteries" students encounter when building and launching ROS 2 projects. Test your debugging skills by trying to guess the cause before reading the fix!
-
-#### Mystery 1: `PackageNotFoundError: turtlebot3_gazebo`
-```text
-[ERROR] [launch]: Package ["turtlebot3_gazebo"] not found
-```
-- **Guess the Cause**: 
-  *(Pause and think: Why would ROS 2 fail to find a package?)*
-
-- **Explanation & Fix**:
-  - **Cause**: The ROS 2 launch system cannot find `turtlebot3_gazebo` because either: (1) the TurtleBot3 simulation packages were not cloned into `src/`, or (2) you forgot to source your workspace setup script (`source ~/slam_ws/install/setup.bash`).
-  - **Fix**: Clone the missing TurtleBot3 simulation repositories into `src/`, build, and source your workspace:
-    ```bash
-    cd ~/slam_ws/src
-    git clone -b humble https://github.com/ROBOTIS-GIT/turtlebot3_simulations.git
-    cd ~/slam_ws
-    colcon build --symlink-install
-    source ~/slam_ws/install/setup.bash
-    ```
+#### Mystery 1: `Package 'turtlebot3_gazebo' not found`
+- **Cause**: Either `ros-humble-turtlebot3-gazebo` is not installed (natively) or `/opt/ros/humble/setup.bash` was not sourced.
+- **Fix**: Inside Docker this package is preinstalled in `turtlebot3_slam_house:humble`. Natively on Ubuntu 22.04, install `sudo apt install ros-humble-turtlebot3-gazebo` and source `/opt/ros/humble/setup.bash`.
 
 #### Mystery 2: `install/setup.bash: No such file or directory`
-```text
-bash: ~/slam_ws/install/setup.bash: No such file or directory
-```
-- **Guess the Cause**: 
-  *(Pause and think: Why would the install directory be missing?)*
+- **Cause**: The workspace has not been built in this container yet (`docker/run.sh` removes containers on exit with `--rm`).
+- **Fix**: Build inside `/ws`:
+  ```bash
+  cd /ws
+  colcon build --symlink-install
+  source /ws/install/setup.bash
+  ```
 
-- **Explanation & Fix**:
-  - **Cause**: The `install/` folder does not exist yet because you have not compiled your workspace with `colcon build`.
-  - **Fix**: Navigate to your workspace root directory and run `colcon build`:
-    ```bash
-    cd ~/slam_ws
-    colcon build --symlink-install
-    source ~/slam_ws/install/setup.bash
-    ```
+#### Mystery 3: `cannot open display` or Missing GUI Window
+- **Cause**: X11 access was not granted or `DISPLAY` is unset on the host.
+- **Fix**: Always start the container via `./docker/run.sh` from a desktop/X11 session so `xhost +local:root`, `DISPLAY`, and `/tmp/.X11-unix` are configured automatically (and run `xhost -local:root` on the host after finishing).
 
-#### Mystery 3: `InvalidFrontendLaunchFileError`
-```text
-launch.invalid_launch_file_error.InvalidFrontendLaunchFileError: The launch file was not found or is invalid
-```
-- **Guess the Cause**: 
-  *(Pause and think: Why would colcon fail to install a launch file?)*
-
-- **Explanation & Fix**:
-  - **Cause**: You either misspelled the launch file name in your command, or `CMakeLists.txt` is missing the instruction to install the `launch/` directory into `share/`.
-  - **Fix**: Check `CMakeLists.txt` to ensure `install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})` is present, rebuild, and re-source:
-    ```bash
-    cd ~/slam_ws
-    colcon build --symlink-install
-    source ~/slam_ws/install/setup.bash
-    ros2 launch turtlebot3_slam_house slam_house.launch.py
-    ```
-
-#### Mystery 4: `E: Unable to locate package` (apt / universe repository issue)
-```text
-E: Unable to locate package ros-humble-gazebo-ros-pkgs
-```
-- **Guess the Cause**: 
-  *(Pause and think: Why would Linux apt fail to find a valid ROS package?)*
-
-- **Explanation & Fix**:
-  - **Cause**: Ubuntu's `universe` software repository is disabled on your Linux installation, or your `apt` package index is out of date.
-  - **Fix**: Enable the `universe` repository, update `apt`, and install the package:
-    ```bash
-    sudo apt-get install software-properties-common
-    sudo add-apt-repository universe
-    sudo apt update
-    sudo apt install ros-humble-gazebo-ros-pkgs
-    ```
+#### Mystery 4: `E: Unable to locate package ros-humble-gazebo-ros-pkgs` (Native Ubuntu 22.04)
+- **Cause**: You are either on an Ubuntu version other than 22.04 (such as Ubuntu 24.04) or `universe` / ROS 2 apt sources are not enabled on Ubuntu 22.04.
+- **Fix**: On Ubuntu 24.04, do **not** install Humble on the host—use `./docker/run.sh`. On native Ubuntu 22.04:
+  ```bash
+  sudo apt-get install software-properties-common
+  sudo add-apt-repository universe
+  sudo apt update
+  sudo apt install ros-humble-gazebo-ros-pkgs
+  ```
 
 #### Mystery 5: Gazebo Stuck on `"Preparing your world..."`
-```text
-[gazebo-1] [INFO] [1700000000.000000000] [gazebo]: Preparing your world...
-(Gazebo window stays black or unresponsive for several minutes)
-```
-- **Guess the Cause**: 
-  *(Pause and think: What is Gazebo downloading in the background on first launch?)*
+- **Cause**: Classic Gazebo stalls trying to download house furniture models from `http://models.gazebosim.org/`.
+- **Fix**: Our `docker/Dockerfile` already solves this automatically by sparse-cloning `cafe_table`, `first_2015_trash_can`, `mailbox`, and `table_marble` into `/usr/share/gazebo-11/models/`. If running natively on Ubuntu 22.04, clone those models into `~/.gazebo/models/`:
+  ```bash
+  git clone --depth 1 --filter=blob:none --sparse https://github.com/osrf/gazebo_models.git /tmp/gazebo_models
+  cd /tmp/gazebo_models && git sparse-checkout set cafe_table first_2015_trash_can mailbox table_marble
+  mkdir -p ~/.gazebo/models && cp -r cafe_table first_2015_trash_can mailbox table_marble ~/.gazebo/models/
+  ```
 
-- **Explanation & Fix**:
-  - **Cause**: On its very first run, Classic Gazebo attempts to download 3D model meshes (sun, ground, furniture) from an online server. If your internet connection is slow or firewalled, Gazebo hangs while waiting for downloads.
-  - **Fix**: Pre-clone the Gazebo model database into your local `~/.gazebo/models` folder:
-    ```bash
-    mkdir -p ~/.gazebo/models
-    git clone https://github.com/osrf/gazebo_models.git ~/.gazebo/models
-    ```
-
-#### Mystery 6: `TURTLEBOT3_MODEL is not set`
-```text
-[ERROR] [launch]: TURTLEBOT3_MODEL is not set. Please export TURTLEBOT3_MODEL=burger (or waffle/waffle_pi)
-```
-- **Guess the Cause**: 
-  *(Pause and think: How does TurtleBot3 know which robot model to load?)*
-
-- **Explanation & Fix**:
-  - **Cause**: TurtleBot3 packages require the `TURTLEBOT3_MODEL` environment variable to determine which robot URDF model dimensions and sensor offsets to load into simulation.
-  - **Fix**: Export the model variable in your terminal session before launching:
-    ```bash
-    export TURTLEBOT3_MODEL=burger
-    ros2 launch turtlebot3_slam_house slam_house.launch.py
-    ```
-
-> **✅ Checkpoint**
-> 
-> **Question**: What should be your very first troubleshooting step if a `ros2 launch` command claims a ROS 2 package cannot be found?
-> 
-> **Answer**: Check if you sourced the workspace setup script (`source ~/slam_ws/install/setup.bash`) in your active terminal session!
-
-> **🛠️ Try It Yourself**
-> 
-> Practice setting your `TURTLEBOT3_MODEL` environment variable and printing its value:
-> ```bash
-> export TURTLEBOT3_MODEL=burger
-> echo $TURTLEBOT3_MODEL
-> ```
-> *Expected output*: `burger`
+#### Mystery 6: `TURTLEBOT3_MODEL` not set or `map` argument missing
+- **Cause**: `nav_house.launch.py` requires `map:=<path>`, and TurtleBot3 packages require `TURTLEBOT3_MODEL=burger`.
+- **Fix**: Always pass `map:=` when calling `nav_house.launch.py`, and ensure `TURTLEBOT3_MODEL=burger` is exported (all three launch files also set `TURTLEBOT3_MODEL=burger` automatically, and `docker/Dockerfile` sets it in the environment):
+  ```bash
+  ros2 launch turtlebot3_slam_house nav_house.launch.py map:=/ws/src/turtlebot3_slam_house/maps/my_house_map.yaml
+  ```
 
 ---
 
 ### 6. End-of-Guide Quiz
 
-Test your understanding of ROS 2 Humble fundamentals with these five questions!
-
-1. **Question 1 (Nodes)**: What is a ROS 2 node, and why is it beneficial to build a robot using multiple small nodes instead of one large monolithic script?
-2. **Question 2 (Topics & Communication)**: In the `turtlebot3_slam_house` package, which node acts as the *publisher* on the `/cmd_vel` topic, and which node acts as the *subscriber*?
-3. **Question 3 (Workspace Structure)**: Why should you only write and edit source code inside the `src/` folder of your workspace, rather than inside `build/` or `install/`?
-4. **Question 4 (CLI & Sourcing)**: What is the exact purpose of running `source ~/slam_ws/install/setup.bash` after running `colcon build`?
-5. **Question 5 (Launch Files)**: What is a ROS 2 launch file, and how does `launch/slam_house.launch.py` help launch a full simulation?
-
----
+1. Why must saved maps in Docker be written under `/ws/src/turtlebot3_slam_house/maps/` instead of `~/maps/`?
+2. Why does `scripts/teleop_gui.py` stay silent when idle instead of continuously publishing zero velocities?
+3. What happens if you try to run `ros2 lifecycle set /slam_toolbox ...` or `/slam_toolbox/clear_changes` to reset the map in Humble?
+4. When using `slam_nav.launch.py`, where should you place **Nav2 Goal** targets?
+5. Why do `Map`, `RobotModel`, and Costmap displays in `rviz/nav2_house.rviz` use `Transient Local` durability?
 
 #### Quiz Answer Key
 
-1. **Answer 1**: A ROS 2 node is a single running process that handles one specific task (e.g., teleoperation, SLAM, visualization). Breaking a robot into small nodes promotes modularity, code reuse, and system fault tolerance—if one node crashes, the rest of the robot can keep running.
-2. **Answer 2**: The `teleop_gui` node (`scripts/teleop_gui.py`) acts as the **publisher** on `/cmd_vel`, broadcasting speed velocity commands. The **Gazebo simulator** (specifically the differential drive motor plugin) acts as the **subscriber** listening to `/cmd_vel` to move the virtual robot wheels.
-3. **Answer 3**: `src/` is the only folder meant for human-written source code. The `build/` and `install/` folders are generated automatically by `colcon build` during compilation and will be overwritten or erased whenever the workspace is rebuilt or cleaned.
-4. **Answer 4**: Sourcing `install/setup.bash` updates your terminal environment variables (`PATH`, `PYTHONPATH`, `AMENT_PREFIX_PATH`) so your system and ROS 2 command-line utilities can find the packages, binaries, executables, and launch files compiled inside your workspace.
-5. **Answer 5**: A ROS 2 launch file is a script (usually in Python) that automates starting multiple nodes, setting parameters, and configuring environment variables simultaneously. `slam_house.launch.py` brings up Gazebo, `robot_state_publisher`, `slam_toolbox`, `rviz2`, and `teleop_gui` with a single command.
+1. Because `docker/run.sh` launches containers with `--rm`; `/root` inside the container disappears on exit, whereas `/ws/src/turtlebot3_slam_house` is bind-mounted from the host (and `maps/` is gitignored).
+2. Continuous zero `/cmd_vel` messages from teleop would override or fight Nav2's `/cmd_vel` velocity commands during autonomous navigation.
+3. Humble's `slam_toolbox` is not a lifecycle node and `clear_changes` does not erase the map; stop and restart the launch (or restart `slam_toolbox`) to begin a fresh map.
+4. Inside the already-mapped area (`map`), because `slam_toolbox` has not yet scanned walls and obstacles in unknown regions.
+5. So latched messages published before RViz2 starts (or late-joins) are still delivered immediately upon subscription.
