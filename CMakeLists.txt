@@ -13,6 +13,12 @@ install(PROGRAMS
   RENAME teleop_gui
 )
 
+install(PROGRAMS
+  scripts/launcher_gui.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME launcher_gui
+)
+
 install(DIRECTORY launch rviz config map
   DESTINATION share/${PROJECT_NAME}
 )

@@ -132,6 +132,19 @@ If you are running natively on Ubuntu 22.04 LTS with ROS 2 Humble (not tested in
 
 ## Workflows
 
+### Mode Launcher GUI (`launcher_gui`)
+
+For point-and-click switching between navigation and SLAM without opening separate launch terminals:
+
+```bash
+ros2 run turtlebot3_slam_house launcher_gui
+```
+
+- **SLAM**: Launches `slam_nav.launch.py use_teleop:=true`.
+- **Nav2**: Launches `nav_house.launch.py` using the default reference map (`map/house.yaml`), or `maps/my_house_map.yaml` once a map has been saved during the open launcher session.
+- **Save Map** (enabled only while in SLAM): Runs `nav2_map_server map_saver_cli` with `use_sim_time:=true` and writes `maps/my_house_map.yaml` and `maps/my_house_map.pgm`.
+- **Stop** / closing the window cleanly stops the running launch process group (`SIGINT`, up to `15 s` wait, then `SIGKILL`) and prompts before leaving SLAM with an unsaved map.
+
 ### 1. Mapping with `slam_house.launch.py`
 
 Start Gazebo House, `slam_toolbox`, RViz2, and the Teleop GUI:
@@ -281,7 +294,7 @@ The Tkinter Teleop GUI (`scripts/teleop_gui.py`, installed as executable `teleop
 ```text
 turtlebot3_slam_house/
 ├── .gitignore                              # Ignores build/, install/, log/, __pycache__/, maps/, *.pgm (except !map/house.pgm)
-├── CMakeLists.txt                          # Installs scripts/teleop_gui.py as teleop_gui plus launch/, rviz/, config/, map/
+├── CMakeLists.txt                          # Installs teleop_gui and launcher_gui plus launch/, rviz/, config/, map/
 ├── LICENSE                                 # Apache License 2.0
 ├── README.md                               # Project documentation and ROS 2 Humble Study Guide
 ├── package.xml                             # ROS 2 package metadata and runtime dependencies
@@ -308,6 +321,7 @@ turtlebot3_slam_house/
 │   ├── slam_house.rviz                     # Mapping RViz2 layout (Map & RobotModel set to Transient Local)
 │   └── nav2_house.rviz                     # Navigation RViz2 layout (costmaps, paths, footprint, Nav2 panel & GoalTool)
 ├── scripts/
+│   ├── launcher_gui.py                     # Tkinter mode launcher GUI (SLAM / Nav2 / Save Map / Stop)
 │   └── teleop_gui.py                       # Idle-silent Tkinter teleop GUI node (/cmd_vel only when driving)
 └── tools/
     └── make_map.py                         # Generates map/house.{pgm,yaml} from turtlebot3_house model.sdf collisions
