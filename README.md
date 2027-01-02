@@ -2,6 +2,9 @@
 
 Drive a simulated **TurtleBot3 Burger** robot inside a Gazebo house world, map rooms with **SLAM** (`slam_toolbox`), and navigate autonomously with **Nav2** (`config/nav2_params.yaml`).
 
+> [!TIP]
+> **[Start here: student course](docs/LEARN_SLAM_NAV2.md)** — follow Lessons 0–8 step by step in the simulator.
+
 > [!NOTE]
 > **Branch**: You are on the **`humble`** branch (ROS 2 Humble + Classic Gazebo).
 > For ROS 2 Jazzy (Gazebo Sim), switch to [`main`](https://github.com/JosiahSK/turtlebot3_slam_house/tree/main).
@@ -492,6 +495,7 @@ turtlebot3_slam_house/
 │   ├── Dockerfile                          # osrf/ros:humble-desktop + Humble Gazebo/SLAM/Nav2 pkgs + house models
 │   └── run.sh                              # X11, /dev/dri, --net=host, ROS_DOMAIN_ID=30 container runner
 ├── docs/
+│   ├── LEARN_SLAM_NAV2.md                  # Hands-on student course (Lessons 0–8)
 │   └── images/                             # Screenshots for README
 │       ├── gazebo_house_world.png
 │       ├── rviz_mapping_in_progress.png
